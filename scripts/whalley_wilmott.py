@@ -4,8 +4,9 @@
     uv run python scripts/whalley_wilmott.py --fast   # small paths, writes build/results-fast/
 
 No network is trained. The paths are redrawn from the seeds of the committed
-run, the constant-width band is chosen again on validation paths (and must give
-the committed numbers), and the risk aversion of the Whalley-Wilmott band is
+run, the constant-width band is chosen again on validation paths (the script
+stops unless its target, width and test CVaR, and Leland's, match
+results/headline.csv), and the risk aversion of the Whalley-Wilmott band is
 chosen on the same validation paths. The networks' test CVaRs per training seed,
 and their paired block errors against the band, are read from the committed
 results/seeds.csv and results/paired.csv.
@@ -88,6 +89,29 @@ def _committed(
     return seeds, block
 
 
+def check_headline(root: Path, cost_rate: float, alpha: float, row: dict[str, Any]) -> None:
+    """Stop unless the re-chosen band and Leland reproduce the committed headline row."""
+    with (root / "results" / "headline.csv").open(encoding="utf-8") as f:
+        for h in csv.DictReader(f):
+            if (
+                h["world"] == WORLD
+                and float(h["cost_rate"]) == cost_rate
+                and float(h["alpha"]) == alpha
+            ):
+                same = (
+                    h["band_target"] == row["band_target"]
+                    and float(h["band_width"]) == row["band_width"]
+                    and abs(float(h["band_cvar"]) - row["band_cvar"]) < 1e-9
+                    and abs(float(h["leland_cvar"]) - row["leland_cvar"]) < 1e-9
+                )
+                if not same:
+                    raise SystemExit(
+                        f"band or Leland at {cost_rate}, {alpha} does not match headline.csv"
+                    )
+                return
+    raise SystemExit(f"no headline row for {cost_rate}, {alpha}")
+
+
 def fmt(x: object) -> str:
     if isinstance(x, float):
         return f"{x:.6f}"
@@ -129,6 +153,8 @@ def main() -> None:
                 "alpha": alpha,
                 "leland_cvar": cvar(leland_loss, alpha),
                 "band_cvar": cvar(band_loss, alpha),
+                "band_target": bands[alpha].target,
+                "band_width": bands[alpha].width,
                 "ww_bs_delta_cvar": cvar(ww_bs_loss, alpha),
                 "ww_bs_delta_risk_aversion": t.risk_aversion,
                 "ww_cvar": cvar(ww_loss, alpha),
@@ -140,6 +166,8 @@ def main() -> None:
                 "band_turnover": float(band_turn.mean()),
                 "ww_turnover": float(ww_turn.mean()),
             }
+            if not args.fast:
+                check_headline(ROOT, cost_rate, alpha, row)
             key = (cost_rate, alpha)
             if key in seeds:
                 net = seeds[key]
