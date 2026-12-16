@@ -35,6 +35,27 @@ Short one at-the-money call, spot 100, 30 days, 30 daily rebalances, zero rates.
 
 The main limit: everything here is simulated, one contract, one small network. The band baseline is a constant-width band, which is simpler than the bands in the transaction-cost literature. A better band would narrow the gap further.
 
+## A Whalley-Wilmott band (added 2026-12-16)
+
+To test that last sentence on the Black-Scholes paths, I added the Whalley-Wilmott asymptotic band as a fourth baseline. Its half-width is (3 k S Γ² / 2γ)^(1/3) shares around the delta, with k the cost rate, Γ the Black-Scholes gamma and γ a risk aversion, so it widens near the money and near expiry instead of staying constant. The risk aversion was chosen on the validation paths from 29 values between 0.001 and 10,000 (plus no band), and so was the centre: the Black-Scholes delta, as in the original, or the Leland delta, which the constant band uses at 99% whenever trading costs. Test paths, bands and networks are the committed ones; no network was retrained.
+
+| Cost (bp) | CVaR level | Leland | Constant band | Whalley-Wilmott band | Network | Network minus WW band | Lower |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 50% | 2.556 | 2.556 | 2.556 | 2.556 | −0.000 ± 0.000 | tie |
+| 10 | 50% | 2.782 | 2.758 | 2.754 | 2.759 | +0.005 ± 0.001 | Whalley-Wilmott |
+| 50 | 50% | 3.602 | 3.327 | 3.327 | 3.313 | −0.015 ± 0.015 | tie |
+| 100 | 50% | 4.511 | 3.856 | 3.923 | 3.809 | −0.114 ± 0.012 | network |
+| 0 | 99% | 3.520 | 3.503 | 3.520 | 3.269 | −0.251 ± 0.008 | network |
+| 10 | 99% | 3.742 | 3.676 | 3.700 | 3.487 | −0.213 ± 0.007 | network |
+| 50 | 99% | 4.586 | 4.305 | 4.336 | 4.246 | −0.090 ± 0.010 | network |
+| 100 | 99% | 5.557 | 5.039 | 5.053 | 5.044 | −0.009 ± 0.011 | tie |
+
+The Whalley-Wilmott band beat the constant band in one cell, 10 bp at the 50% level, by 0.004 (paired block error 0.0002). It matched it within 0.001 in two cells and was worse in the other five, by 0.014 to 0.066. At the 99% level it only came close once it was allowed the Leland delta as its centre. Around the Black-Scholes delta, as published, it was worse than Leland's hedge at 10, 50 and 100 bp (4.754 against 4.586 at 50 bp, for example). The formula is derived for a utility-maximising hedger with small costs, not for a CVaR target, which may be why a constant width does as well here.
+
+Against the network the count is 4 lower, 3 ties and 1 higher. The higher cell is the 10 bp, 50% cell, where the committed table has a tie against the constant band: there the Whalley-Wilmott band is lower than the network by 0.005 ± 0.001. Everywhere else the network's standing is the same as against the constant band. So on Black-Scholes paths a band from the literature did not narrow the gap further, except at one low-cost cell where the gap was already inside the noise.
+
+The ± takes the seed spread from the committed networks and combines two paired block errors (network against the constant band, constant band against the new band) as if they were independent, which they are not quite. `uv run python scripts/whalley_wilmott.py` rebuilds `results/whalley_wilmott.csv` and `.md` in about six minutes on one CPU thread, with the Black-Scholes-centred version in its own column. The Heston world was not rerun.
+
 ## What the first version got wrong
 
 The first version reported a win in 15 of 16 cells against Leland and gave the Black-Scholes 50 bp gap as −0.285 ± 0.001. Three things were wrong with that.
